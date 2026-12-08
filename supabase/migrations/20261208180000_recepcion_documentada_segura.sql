@@ -221,3 +221,4 @@ $function$;
 revoke all on function public.registrar_recepcion_compra_documentada(uuid, uuid, jsonb, uuid, text) from public;
 revoke all on function public.registrar_recepcion_compra_documentada(uuid, uuid, jsonb, uuid, text) from anon;
 grant execute on function public.registrar_recepcion_compra_documentada(uuid, uuid, jsonb, uuid, text) to authenticated;
+grant execute on function public.registrar_recepcion_compra_documentada(uuid, uuid, jsonb, uuid, text) to service_role;
