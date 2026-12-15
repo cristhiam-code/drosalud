@@ -29,8 +29,11 @@
   const lines=$('#oc-order-lines');
   function addLine(){
    const row=document.createElement('div');row.className='item oc-line';
-   row.innerHTML='<label>Buscar producto por nombre o código</label><input type="search" data-oc-search placeholder="Escribe nombre o código…" autocomplete="off"><div data-oc-results class="oc-search-results" role="listbox"></div><input type="hidden" data-oc-product value=""><p class="mut sm" data-oc-selected>Selecciona un producto del catálogo.</p><label>Unidades individuales solicitadas</label><input data-oc-units type="number" min="1" step="1" value="1"><label>Costo por unidad individual</label><input data-oc-cost type="number" min="0" step="0.01" value="0"><button type="button" class="btn bad full" data-oc-remove>Quitar producto</button>';
+   row.innerHTML='<label>Buscar producto por nombre o código</label><input type="search" data-oc-search placeholder="Escribe nombre o código…" autocomplete="off"><div data-oc-results class="oc-search-results" role="listbox"></div><input type="hidden" data-oc-product value=""><p class="mut sm" data-oc-selected>Selecciona un producto del catálogo.</p><label data-oc-box-label>Cajas/empaques solicitados</label><input data-oc-boxes type="number" min="0" step="1" value="1"><label data-oc-loose-label>Unidades sueltas</label><input data-oc-loose type="number" min="0" step="1" value="0"><p class="mut sm" data-oc-equivalent>Selecciona un producto para ver su presentación y equivalencia.</p><label>Costo por unidad individual (COP)</label><input data-oc-cost type="number" min="0" step="0.01" value="0"><button type="button" class="btn bad full" data-oc-remove>Quitar producto</button>';
    const search=row.querySelector('[data-oc-search]'),results=row.querySelector('[data-oc-results]');
+   const boxesInput=row.querySelector('[data-oc-boxes]'),looseInput=row.querySelector('[data-oc-loose]');
+   const updateEquivalent=()=>{const f=Math.max(1,Number(row.dataset.factor)||1),boxes=Number(boxesInput.value)||0,loose=Number(looseInput.value)||0,total=boxes*f+loose;row.querySelector('[data-oc-equivalent]').textContent=f===1?'Total: '+total+' unidades':'Equivalencia: '+boxes+' cajas/empaques × '+f+' + '+loose+' sueltas = '+total+' unidades';};
+   row.addEventListener('input',e=>{if(e.target.matches('[data-oc-boxes],[data-oc-loose]'))updateEquivalent()});
    // Conserva también los productos consultados directamente en Supabase, aunque no estén en P.
    let productosEncontrados=[];
    const pintarResultados=productos=>{
@@ -66,15 +69,16 @@
    search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();buscarEnCatalogo()}});
 
    results.addEventListener('click',e=>{const btn=e.target.closest('[data-oc-pick]');if(!btn)return;const p=[...P,...productosEncontrados].find(x=>String(x.id)===btn.dataset.ocPick);if(!p)return;
-    row.querySelector('[data-oc-product]').value=p.id;search.value=p.nombre;row.querySelector('[data-oc-selected]').textContent='Seleccionado: '+p.nombre+' · '+(p.codigo||'Sin código');productosEncontrados=[];results.innerHTML='';
+    row.querySelector('[data-oc-product]').value=p.id;search.value=p.nombre;const f=Math.max(1,Number(p.unidades_por_caja)||1);row.dataset.factor=String(f);row.querySelector('[data-oc-selected]').textContent='Seleccionado: '+p.nombre+' · '+(p.codigo||'Sin código')+' · '+f+' unidades por caja/empaque';row.querySelector('[data-oc-box-label]').textContent=f===1?'Unidades solicitadas':'Cajas/empaques solicitados';row.querySelector('[data-oc-loose-label]').hidden=f===1;looseInput.hidden=f===1;looseInput.disabled=f===1;looseInput.max=String(Math.max(0,f-1));if(f===1)looseInput.value='0';productosEncontrados=[];results.innerHTML='';updateEquivalent();
    });
    row.querySelector('[data-oc-remove]').onclick=()=>row.remove();render();lines.appendChild(row);
   }
   addLine();$('#oc-add-line').onclick=addLine;$('#oc-cancel').onclick=cerrar;
   $('#oc-save').onclick=async()=>{
    const rows=[...lines.querySelectorAll('.oc-line')];
-   const items=rows.map(row=>({producto_id:row.querySelector('[data-oc-product]').value,unidades_solicitadas:Number(row.querySelector('[data-oc-units]').value),costo_unitario_base:Number(row.querySelector('[data-oc-cost]').value)}));
-   if(!items.length||items.some(x=>!x.producto_id||!Number.isInteger(x.unidades_solicitadas)||x.unidades_solicitadas<=0||!Number.isFinite(x.costo_unitario_base)||x.costo_unitario_base<0))throw new Error('Revisa productos, unidades y costos de todas las líneas.');
+   const items=rows.map(row=>{const factor=Math.max(1,Number(row.dataset.factor)||1),cajas=Number(row.querySelector('[data-oc-boxes]').value),sueltas=Number(row.querySelector('[data-oc-loose]').value)||0;return {producto_id:row.querySelector('[data-oc-product]').value,unidades_solicitadas:cajas*factor+sueltas,costo_unitario_base:Number(row.querySelector('[data-oc-cost]').value),_factor:factor,_sueltas:sueltas}});
+   if(!items.length||items.some(x=>!x.producto_id||!Number.isInteger(x.unidades_solicitadas)||x.unidades_solicitadas<=0||!Number.isInteger(x._sueltas)||x._sueltas<0||x._sueltas>=x._factor||!Number.isFinite(x.costo_unitario_base)||x.costo_unitario_base<0))throw new Error('Revisa productos, cajas, unidades sueltas y costos. Las unidades sueltas deben ser menores que las unidades por empaque.');
+   items.forEach(x=>{delete x._factor;delete x._sueltas});
    const ids=items.map(x=>x.producto_id);if(new Set(ids).size!==ids.length)throw new Error('No repitas el mismo producto en la orden; combina sus unidades en una sola línea.');
    const {data,error}=await sb.rpc('crear_orden_compra',{p_proveedor_id:$('#oc-provider').value,p_items:items,p_documento:$('#oc-doc').value,p_notas:null});
    if(error)throw error;if(!data)throw new Error('Supabase no confirmó la creación de la orden.');
