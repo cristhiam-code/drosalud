@@ -8,7 +8,8 @@
   const money = v => '$' + Number(v || 0).toLocaleString('es-CO',{maximumFractionDigits:2});
   const date = v => v ? new Date(v).toLocaleDateString('es-CO',{year:'numeric',month:'short',day:'2-digit'}) : '—';
   const dayKey = v => { const d=new Date(v); return Number.isNaN(d.getTime())?'sin-fecha':d.toLocaleDateString('es-CO',{year:'numeric',month:'2-digit',day:'2-digit'}); };
-  const unitLabel = n => `${Number(n||0).toLocaleString('es-CO')} und.`;
+  const unitLabel = n => `${Number(n||0).toLocaleString('es-CO')} unidades`;
+  const presentationQty = (units, pack) => { const f=Math.max(1,Number(pack)||1),u=Math.max(0,Number(units)||0),boxes=Math.floor(u/f),loose=u%f; return f===1?u+' unidades':boxes+' cajas × '+f+(loose?' + '+loose+' sueltas':'')+' = '+u+' unidades'; };
   const displayName = v => String(v||'—').trim().toLocaleLowerCase('es-CO')==='anonimo'?'Anónimo':String(v||'—');
   const isOverdue = v => Number.isFinite(new Date(v).getTime()) && (Date.now()-new Date(v).getTime())>14*864e5;
   const factor = p => Math.max(1,Number(p?.unidades_por_caja)||1);
@@ -162,15 +163,16 @@
           <div><label>Total del documento</label><input data-doc-total type="number" min="0" step=".01"></div>
         </div>
         <h3>Productos que aparecen en el documento</h3>
-        <p class="mut sm">Registra las cantidades tal como aparecen en el documento del proveedor. Escribe cajas o empaques y el precio de cada uno. Drosalud convierte automáticamente a unidades para el inventario.</p>
+        <p class="mut sm">Registra las cantidades tal como aparecen en el documento del proveedor. Ejemplo: 3 cajas × 20 tabletas = 60 unidades. Escribe el precio de cada caja; Drosalud convierte automáticamente a unidades para el inventario.</p>
         <div class="rm-lines">
-        ${rows.map(({i,f,remaining})=>'<article class="rm-line"><b>'+esc(i.producto?.nombre||'Producto')+'</b><small>Código '+esc(i.producto?.codigo||'—')+' · Pedido pendiente '+remaining+' unidades · Presentación catálogo '+f+' unidades</small><label>Cantidad documentada (empaques)</label><input type="number" min="0" step="1" value="'+(remaining?Math.ceil(remaining/f):0)+'" data-doc-qty="'+esc(i.id)+'"><label>Precio por empaque (COP)</label><input type="number" min="0" step=".01" value="'+Number(i.costo_unitario_base||0)*f+'" data-doc-price="'+esc(i.id)+'"></article>').join('')}
+        ${rows.map(({i,f,remaining})=>'<article class="rm-line"><b>'+esc(i.producto?.nombre||'Producto')+'</b><small>Código '+esc(i.producto?.codigo||'—')+' · Pedido pendiente: '+presentationQty(remaining,f)+'</small><label>Cantidad facturada (cajas/empaques de '+f+' unidades)</label><input type="number" min="0" step="1" value="'+(remaining?Math.ceil(remaining/f):0)+'" data-doc-qty="'+esc(i.id)+'"><small data-doc-equivalent="'+esc(i.id)+'">Equivalencia: '+(Math.ceil(remaining/f)*f)+' unidades</small><label>Precio por caja/empaque (COP)</label><input type="number" min="0" step=".01" value="'+Number(i.costo_unitario_base||0)*f+'" data-doc-price="'+esc(i.id)+'"></article>').join('')}
         </div>
         <label>Observaciones</label><textarea data-doc-notes rows="2" maxlength="500" placeholder="Descuentos, diferencias o notas del proveedor"></textarea>
         <p class="rm-note">Guardar el documento no modifica inventario ni el costo vigente. El costo se actualiza al confirmar la recepción aceptada.</p>
         <div class="rm-actions"><button class="btn full" data-doc-save>Guardar documento</button><button class="btn alt full" data-rm-close>Cancelar</button></div>
       </section></div>`);
     const overlay=$('[data-rm-overlay]');
+    overlay.addEventListener('input',e=>{const input=e.target.closest('[data-doc-qty]');if(!input)return;const row=rows.find(x=>x.i.id===input.dataset.docQty),out=$('[data-doc-equivalent="'+input.dataset.docQty+'"]',overlay);if(row&&out)out.textContent='Equivalencia: '+(Math.max(0,Number(input.value)||0)*row.f)+' unidades';});
     $('[data-rm-close]',overlay).onclick=()=>overlay.remove();
     $('[data-doc-save]',overlay).onclick=async e=>{
       if(busy)return;
