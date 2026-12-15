@@ -78,7 +78,7 @@ begin
          actualizado_en = now()
    where id = p_pedido_id;
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.generar_ordenes_compra_pedido(p_pedido_id uuid, p_asignaciones jsonb, p_operacion_id uuid)
