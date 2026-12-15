@@ -8,7 +8,7 @@
   const money = v => '$' + Number(v || 0).toLocaleString('es-CO',{maximumFractionDigits:2});
   const date = v => v ? new Date(v).toLocaleDateString('es-CO',{year:'numeric',month:'short',day:'2-digit'}) : '—';
   const dayKey = v => { const d=new Date(v); return Number.isNaN(d.getTime())?'sin-fecha':d.toLocaleDateString('es-CO',{year:'numeric',month:'2-digit',day:'2-digit'}); };
-  const unitLabel = n => `${Number(n||0).toLocaleString('es-CO')} ${Number(n)===1?'und.':'unds.'}`;
+  const unitLabel = n => `${Number(n||0).toLocaleString('es-CO')} und.`;
   const displayName = v => String(v||'—').trim().toLocaleLowerCase('es-CO')==='anonimo'?'Anónimo':String(v||'—');
   const isOverdue = v => Number.isFinite(new Date(v).getTime()) && (Date.now()-new Date(v).getTime())>14*864e5;
   const factor = p => Math.max(1,Number(p?.unidades_por_caja)||1);
