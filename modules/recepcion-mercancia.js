@@ -7,6 +7,10 @@
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money = v => '$' + Number(v || 0).toLocaleString('es-CO',{maximumFractionDigits:2});
   const date = v => v ? new Date(v).toLocaleDateString('es-CO',{year:'numeric',month:'short',day:'2-digit'}) : '—';
+  const dayKey = v => { const d=new Date(v); return Number.isNaN(d.getTime())?'sin-fecha':d.toLocaleDateString('es-CO',{year:'numeric',month:'2-digit',day:'2-digit'}); };
+  const unitLabel = n => `${Number(n||0).toLocaleString('es-CO')} ${Number(n)===1?'und.':'unds.'}`;
+  const displayName = v => String(v||'—').trim().toLocaleLowerCase('es-CO')==='anonimo'?'Anónimo':String(v||'—');
+  const isOverdue = v => Number.isFinite(new Date(v).getTime()) && (Date.now()-new Date(v).getTime())>14*864e5;
   const factor = p => Math.max(1,Number(p?.unidades_por_caja)||1);
   let orders=[], docs=[], receipts=[], costs=[], audit=[], busy=false, active='ordenes';
 
@@ -44,51 +48,97 @@
     ws['!cols']=[{wch:14},{wch:22},{wch:15},{wch:28},{wch:30},{wch:42},{wch:18},{wch:18},{wch:20},{wch:18}];
     XLSX.utils.book_append_sheet(wb,ws,'Compras y recepción');XLSX.writeFile(wb,'compras-recepcion-drosalud.xlsx');
   }
+  function setupGlobalHeader(){
+    const header=document.querySelector('.app-header');
+    const back=document.getElementById('back-home');
+    const title=document.getElementById('ttl');
+    const exit=document.getElementById('out-top');
+    if(!header||!back||!title||!exit)return;
+    let exportButton=document.getElementById('rm-global-export');
+    if(!exportButton){
+      exportButton=document.createElement('button');
+      exportButton.id='rm-global-export';
+      exportButton.type='button';
+      exportButton.className='btn alt';
+      exportButton.textContent='Exportar Excel';
+      exportButton.addEventListener('click',exportExcel);
+      header.insertBefore(exportButton,exit);
+    }
+    back.textContent='← Volver';
+    back.setAttribute('aria-label','Volver al inicio');
+    title.textContent='Compras y recepción';
+    exit.textContent='Salir';
+    exit.classList.remove('bad');
+    exit.classList.add('rm-exit');
+    document.body.classList.add('rm-recepcion-active');
+    const view=document.getElementById('v-recepcion');
+    if(view&&!view.dataset.rmHeaderObserver){
+      view.dataset.rmHeaderObserver='1';
+      new MutationObserver(()=>{
+        if(view.hidden){
+          document.getElementById('rm-global-export')?.remove();
+          back.textContent='← Inicio';
+          back.setAttribute('aria-label','Volver al inicio');
+          exit.classList.remove('rm-exit');
+          exit.classList.add('bad');
+          document.body.classList.remove('rm-recepcion-active');
+          delete view.dataset.rmHeaderObserver;
+        }
+      }).observe(view,{attributes:true,attributeFilter:['hidden']});
+    }
+  }
   function render(){
+    setupGlobalHeader();
+    const openOrders=orders.filter(o=>['aprobada','parcial'].includes(o.estado));
+    const groups=new Map();
+    openOrders.forEach(order=>{
+      const key=dayKey(order.creado_en);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(order);
+    });
+    const orderGroups=[...groups.entries()].map(([key,items])=>({key,label:key==='sin-fecha'?'Sin fecha':date(items[0].creado_en),items}));
     root.innerHTML=`
       <section class="rm-module">
-        <header class="rm-heading">
-          <div><span class="rm-kicker">INVENTARIO · ABASTECIMIENTO</span><h2>Compras y recepción</h2><p>Separa lo que se pidió, lo que el proveedor facturó y lo que realmente llegó.</p></div>
-          <div class="rm-heading-actions"><button class="btn alt" data-rm-back>← Pedidos</button><button class="btn alt" data-rm-export>Exportar Excel</button></div>
-        </header>
-        <div class="rm-stats">
-          <article><small>Órdenes abiertas</small><b>${orders.filter(o=>['aprobada','parcial'].includes(o.estado)).length}</b></article>
-          <article><small>Documentos registrados</small><b>${docs.length}</b></article>
-          <article><small>Recepciones físicas</small><b>${receipts.length}</b></article>
-          <article><small>Costos históricos</small><b>${costs.length}</b></article>
-        </div>
+        <p class="rm-intro">Separa lo pedido, lo facturado y lo recibido.</p>
         <nav class="rm-tabs" aria-label="Secciones de compras">
-          <button data-rm-tab="ordenes" class="${active==='ordenes'?'active':''}">Órdenes</button>
-          <button data-rm-tab="documentos" class="${active==='documentos'?'active':''}">Facturas / remisiones</button>
-          <button data-rm-tab="recepciones" class="${active==='recepciones'?'active':''}">Recepciones</button>
-          <button data-rm-tab="historial" class="${active==='historial'?'active':''}">Historial de costos y precios</button>
+          <button data-rm-tab="ordenes" class="${active==='ordenes'?'active':''}">Órdenes <span class="rm-count">${openOrders.length}</span></button>
+          <button data-rm-tab="documentos" class="${active==='documentos'?'active':''}">Facturas / remisiones <span class="rm-count">${docs.length}</span></button>
+          <button data-rm-tab="recepciones" class="${active==='recepciones'?'active':''}">Recepciones <span class="rm-count">${receipts.length}</span></button>
+          <button data-rm-tab="historial" class="${active==='historial'?'active':''}">Historial de costos <span class="rm-count">${costs.length}</span></button>
         </nav>
         <p class="mut sm" data-rm-status role="status"></p>
         <section class="rm-view" data-rm-view="ordenes" ${active!=='ordenes'?'hidden':''}>
-          <div class="rm-panel-head"><h3>Órdenes autorizadas por recibir</h3><small>El pedido sugerido permanece sin cambios.</small></div>
-          <div class="rm-table-wrap"><table class="rm-table"><thead><tr><th>Orden</th><th>Proveedor</th><th>Fecha</th><th>Productos</th><th>Pendiente</th><th>Estado</th><th></th></tr></thead><tbody>
-          ${orders.filter(o=>['aprobada','parcial'].includes(o.estado)).map(o=>{const rem=(o.items||[]).reduce((s,i)=>s+Math.max(0,Number(i.unidades_solicitadas)-Number(i.unidades_recibidas)),0);return '<tr><td data-label="Orden"><b>OC-'+esc(o.numero)+'</b></td><td data-label="Proveedor">'+esc(o.proveedor?.nombre||'—')+'</td><td data-label="Fecha">'+date(o.creado_en)+'</td><td data-label="Productos">'+((o.items||[]).length)+'</td><td data-label="Pendiente">'+rem+' unidades</td><td data-label="Estado">'+pill(o.estado)+'</td><td data-label="Acción"><button class="btn full" data-rm-doc="'+esc(o.id)+'">Registrar factura / remisión</button></td></tr>'}).join('')||'<tr><td colspan="7" class="rm-empty">No hay órdenes autorizadas pendientes.</td></tr>'}
-          </tbody></table></div>
-          <p class="rm-note">Primero se registra el documento comercial. Después se confirma la mercancía aceptada físicamente. Una factura no aumenta el inventario por sí sola.</p>
+          <div class="rm-panel-head"><h3>Órdenes autorizadas por recibir</h3></div>
+          ${orderGroups.map(group=>`
+            <section class="rm-date-group">
+              <h4 class="rm-date-heading">${esc(group.label)}</h4>
+              <div class="rm-table-wrap"><table class="rm-table"><thead><tr><th>Orden</th><th>Proveedor</th><th>Productos</th><th>Pendiente</th><th>Acción</th></tr></thead><tbody>
+              ${group.items.map(o=>{
+                const rem=(o.items||[]).reduce((s,i)=>s+Math.max(0,Number(i.unidades_solicitadas)-Number(i.unidades_recibidas)),0);
+                const overdue=isOverdue(o.creado_en);
+                return '<tr><td data-label="Orden"><b>OC-'+esc(o.numero)+'</b>'+(overdue?'<span class="rm-overdue">Atrasada</span>':'')+'</td><td data-label="Proveedor">'+esc(displayName(o.proveedor?.nombre))+'</td><td data-label="Productos">'+(o.items||[]).length+'</td><td data-label="Pendiente">'+unitLabel(rem)+'</td><td data-label="Acción"><button class="btn alt rm-secondary-action" data-rm-doc="'+esc(o.id)+'">Registrar factura / remisión</button></td></tr>';
+              }).join('')}
+              </tbody></table></div>
+            </section>`).join('')||'<div class="rm-empty-state">No hay órdenes autorizadas pendientes.</div>'}
         </section>
         <section class="rm-view" data-rm-view="documentos" ${active!=='documentos'?'hidden':''}>
-          <div class="rm-panel-head"><h3>Documentos del proveedor</h3><small>${docs.length} documento(s)</small></div>
+          <div class="rm-panel-head"><h3>Documentos del proveedor</h3></div>
           <div class="rm-table-wrap"><table class="rm-table"><thead><tr><th>Documento</th><th>Emisión</th><th>Proveedor</th><th>Valor</th><th>Orden</th><th>Estado</th><th></th></tr></thead><tbody>
-          ${docs.map(d=>{const linkedOrder=orders.find(o=>d.ordenes?.includes(o.id));const canReceive=d.tipo_documento!=='nota_credito'&&linkedOrder&&['aprobada','parcial'].includes(linkedOrder.estado)&&!['conciliado','anulado'].includes(d.estado);return '<tr><td data-label="Documento"><b>'+esc(d.tipo_documento.toUpperCase())+' '+esc(d.numero_documento)+'</b></td><td data-label="Emisión">'+date(d.fecha_emision)+'</td><td data-label="Proveedor">'+esc(d.proveedor?.nombre||'—')+'</td><td data-label="Valor">'+money(d.total)+'</td><td data-label="Orden">'+esc(d.ordenes?.map(id=>{const x=orders.find(o=>o.id===id);return x?'OC-'+x.numero:'Orden asociada'}).join(', ')||'—')+'</td><td data-label="Estado">'+pill(d.estado)+'</td><td data-label="Acción">'+(canReceive?'<button class="btn alt full" data-rm-receive="'+esc(d.id)+'">Registrar recepción</button>':(d.tipo_documento==='nota_credito'?'<span class="rm-note">Nota crédito: no genera entrada de inventario</span>':(linkedOrder?.estado==='recibida'?'<span class="rm-note">Orden completa: diferencia pendiente de ajuste</span>':'—')))+'</td></tr>'}).join('')||'<tr><td colspan="7" class="rm-empty">Todavía no hay facturas o remisiones registradas.</td></tr>'}
+          ${docs.map(d=>{const linkedOrder=orders.find(o=>d.ordenes?.includes(o.id));const canReceive=d.tipo_documento!=='nota_credito'&&linkedOrder&&['aprobada','parcial'].includes(linkedOrder.estado)&&!['conciliado','anulado'].includes(d.estado);return '<tr><td data-label="Documento"><b>'+esc(d.tipo_documento.toUpperCase())+' '+esc(d.numero_documento)+'</b></td><td data-label="Emisión">'+date(d.fecha_emision)+'</td><td data-label="Proveedor">'+esc(displayName(d.proveedor?.nombre))+'</td><td data-label="Valor">'+money(d.total)+'</td><td data-label="Orden">'+esc(d.ordenes?.map(id=>{const x=orders.find(o=>o.id===id);return x?'OC-'+x.numero:'Orden asociada'}).join(', ')||'—')+'</td><td data-label="Estado">'+pill(d.estado)+'</td><td data-label="Acción">'+(canReceive?'<button class="btn alt full" data-rm-receive="'+esc(d.id)+'">Registrar recepción</button>':(d.tipo_documento==='nota_credito'?'<span class="rm-note">Nota crédito: no genera entrada de inventario</span>':(linkedOrder?.estado==='recibida'?'<span class="rm-note">Orden completa: diferencia pendiente de ajuste</span>':'—')))+'</td></tr>'}).join('')||'<tr><td colspan="7" class="rm-empty">Todavía no hay facturas o remisiones registradas.</td></tr>'}
           </tbody></table></div>
         </section>
         <section class="rm-view" data-rm-view="recepciones" ${active!=='recepciones'?'hidden':''}>
-          <div class="rm-panel-head"><h3>Mercancía aceptada e ingresada</h3><small>Estas cantidades ya afectaron inventario y Kardex.</small></div>
+          <div class="rm-panel-head"><h3>Mercancía aceptada e ingresada</h3></div>
           <div class="rm-table-wrap"><table class="rm-table"><thead><tr><th>Recepción</th><th>Fecha</th><th>Proveedor</th><th>Documento</th><th>Productos</th><th>Unidades aceptadas</th></tr></thead><tbody>
-          ${receipts.map(r=>'<tr><td data-label="Recepción"><b>REC-'+esc(r.numero)+'</b></td><td data-label="Fecha">'+date(r.recibido_en)+'</td><td data-label="Proveedor">'+esc(r.proveedor?.nombre||'—')+'</td><td data-label="Documento">'+esc(r.documento_proveedor||'—')+'</td><td data-label="Productos">'+(r.items||[]).length+'</td><td data-label="Unidades aceptadas">'+(r.items||[]).reduce((s,i)=>s+Number(i.unidades||0),0)+'</td></tr>').join('')||'<tr><td colspan="6" class="rm-empty">No hay recepciones registradas.</td></tr>'}
+          ${receipts.map(r=>'<tr><td data-label="Recepción"><b>REC-'+esc(r.numero)+'</b></td><td data-label="Fecha">'+date(r.recibido_en)+'</td><td data-label="Proveedor">'+esc(displayName(r.proveedor?.nombre))+'</td><td data-label="Documento">'+esc(r.documento_proveedor||'—')+'</td><td data-label="Productos">'+(r.items||[]).length+'</td><td data-label="Unidades aceptadas">'+unitLabel((r.items||[]).reduce((s,i)=>s+Number(i.unidades||0),0))+'</td></tr>').join('')||'<tr><td colspan="6" class="rm-empty">No hay recepciones registradas.</td></tr>'}
           </tbody></table></div>
         </section>
         <section class="rm-view" data-rm-view="historial" ${active!=='historial'?'hidden':''}>
-          <div class="rm-panel-head"><h3>Historial de costos de compra</h3><small>Proveedor, costo por unidad y costo por empaque.</small></div>
+          <div class="rm-panel-head"><h3>Historial de costos de compra</h3></div>
           <div class="rm-table-wrap"><table class="rm-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Origen</th><th>Proveedor</th><th>Costo unidad</th><th>Costo empaque</th><th>Presentación</th></tr></thead><tbody>
-          ${costs.map(c=>'<tr><td data-label="Fecha">'+date(c.registrado_en)+'</td><td data-label="Producto"><b>'+esc((P.find(p=>p.id===c.producto_id)||{}).nombre||c.producto_id)+'</b></td><td data-label="Origen">'+esc(c.origen)+'</td><td data-label="Proveedor">'+esc((docs.find(d=>d.proveedor_id===c.proveedor_id)||{}).proveedor?.nombre||'—')+'</td><td data-label="Costo unidad">'+money(c.costo_unitario_base)+'</td><td data-label="Costo empaque">'+money(c.costo_presentacion)+'</td><td data-label="Presentación">'+esc(c.unidades_por_presentacion)+' unidades</td></tr>').join('')||'<tr><td colspan="7" class="rm-empty">No hay cambios de costo registrados.</td></tr>'}
+          ${costs.map(c=>'<tr><td data-label="Fecha">'+date(c.registrado_en)+'</td><td data-label="Producto"><b>'+esc((P.find(p=>p.id===c.producto_id)||{}).nombre||c.producto_id)+'</b></td><td data-label="Origen">'+esc(c.origen)+'</td><td data-label="Proveedor">'+esc(displayName((docs.find(d=>d.proveedor_id===c.proveedor_id)||{}).proveedor?.nombre))+'</td><td data-label="Costo unidad">'+money(c.costo_unitario_base)+'</td><td data-label="Costo empaque">'+money(c.costo_presentacion)+'</td><td data-label="Presentación">'+esc(c.unidades_por_presentacion)+' und.</td></tr>').join('')||'<tr><td colspan="7" class="rm-empty">No hay cambios de costo registrados.</td></tr>'}
           </tbody></table></div>
-          ${esAdminDrosalud()?'<div class="rm-panel-head"><h3>Auditoría de precios del catálogo</h3><small>Incluye usuario, valor anterior, nuevo valor y motivo.</small></div><div class="rm-table-wrap"><table class="rm-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Campo</th><th>Antes</th><th>Ahora</th><th>Usuario</th><th>Motivo</th></tr></thead><tbody>'+audit.map(a=>'<tr><td data-label="Fecha">'+date(a.creado_en)+'</td><td data-label="Producto"><b>'+esc(a.producto_nombre||a.producto_id)+'</b></td><td data-label="Campo">'+esc(a.campo==='precio_compra'?'Costo compra':'Precio venta')+'</td><td data-label="Antes">'+money(a.valor_anterior)+'</td><td data-label="Ahora">'+money(a.valor_nuevo)+'</td><td data-label="Usuario">'+esc(a.usuario_email||'—')+'</td><td data-label="Motivo">'+esc(a.motivo||'No indicado en el registro anterior')+'</td></tr>').join('')||'<tr><td colspan="7" class="rm-empty">No hay cambios de precios registrados.</td></tr>'+'</tbody></table></div>':'<p class="rm-note">La auditoría detallada de cambios de precio está disponible para administración.</p>'}
+          ${esAdminDrosalud()?'<div class="rm-panel-head"><h3>Auditoría de precios del catálogo</h3></div><div class="rm-table-wrap"><table class="rm-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Campo</th><th>Antes</th><th>Ahora</th><th>Usuario</th><th>Motivo</th></tr></thead><tbody>'+audit.map(a=>'<tr><td data-label="Fecha">'+date(a.creado_en)+'</td><td data-label="Producto"><b>'+esc(a.producto_nombre||a.producto_id)+'</b></td><td data-label="Campo">'+esc(a.campo==='precio_compra'?'Costo compra':'Precio venta')+'</td><td data-label="Antes">'+money(a.valor_anterior)+'</td><td data-label="Ahora">'+money(a.valor_nuevo)+'</td><td data-label="Usuario">'+esc(a.usuario_email||'—')+'</td><td data-label="Motivo">'+esc(a.motivo||'No indicado en el registro anterior')+'</td></tr>').join('')||'<tr><td colspan="7" class="rm-empty">No hay cambios de precios registrados.</td></tr>'+'</tbody></table></div>':'<p class="rm-note">La auditoría detallada de cambios de precio está disponible para administración.</p>'}
           <p class="rm-note">Los registros antiguos no tienen motivo porque antes el sistema no lo solicitaba. Los cambios nuevos hechos mediante el formulario de actualización con motivo sí quedarán identificados.</p>
         </section>
       </section>`;
