@@ -215,6 +215,8 @@
     $('[data-rm-close]',overlay).onclick=()=>overlay.remove();
     $('[data-rcv-save]',overlay).onclick=async e=>{
       if(busy)return;const b=e.currentTarget;
+      const invalid=items.some(i=>{const f=Math.max(1,Number(i.unidades_por_presentacion)||1),boxes=Number($('[data-rcv-boxes="'+i.orden_item_id+'"]',overlay).value)||0,loose=Number($('[data-rcv-loose="'+i.orden_item_id+'"]',overlay).value)||0,got=receivedFor(i.orden_item_id),left=Math.max(0,Number(i.unidades_documentadas)-got),orderItem=linked?.items?.find(x=>x.id===i.orden_item_id),orderLeft=orderItem?Math.max(0,Number(orderItem.unidades_solicitadas)-Number(orderItem.unidades_recibidas)):left,max=Math.min(left,orderLeft);return boxes<0||loose<0||loose>=f||boxes*f+loose>max});
+      if(invalid){status('Revisa las cajas y unidades sueltas: la cantidad supera lo pendiente o las unidades sueltas no corresponden.',true);return}
       const payload=items.map(i=>{const f=Math.max(1,Number(i.unidades_por_presentacion)||1),boxes=Number($('[data-rcv-boxes="'+i.orden_item_id+'"]',overlay).value)||0,loose=Number($('[data-rcv-loose="'+i.orden_item_id+'"]',overlay).value)||0;return {orden_item_id:i.orden_item_id,unidades:boxes*f+loose,costo_unitario_base:Number(i.costo_unitario_base)}}).filter(x=>x.unidades>0);
       if(!payload.length||payload.some(x=>!Number.isInteger(x.unidades)||x.unidades<1)){status('Indica al menos una cantidad aceptada válida.',true);return}
       busy=true;b.disabled=true;b.textContent='Registrando recepción…';
