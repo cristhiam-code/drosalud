@@ -45,9 +45,9 @@
 .rm-actions button{min-height:46px}
 @media(min-width:700px){.rm-overlay{align-items:center}.rm-dialog{max-height:90vh}}
 @media(max-width:639px){
-  .rm-recepcion-active .app-header{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px;margin:10px 10px 0;padding:12px 10px}
-  .rm-recepcion-active .app-header h1{min-width:0;font-size:1rem;line-height:1.2;overflow-wrap:anywhere}
-  .rm-recepcion-active .app-header #back-home,.rm-recepcion-active .app-header #rm-global-export,.rm-recepcion-active .app-header #out-top{min-height:44px!important;padding:7px 8px;font-size:.72rem;white-space:nowrap}
+  .rm-recepcion-active .app-header{display:grid;grid-template-columns:60px minmax(0,1fr) 84px 36px;gap:4px;margin:10px 10px 0;padding:10px 8px}
+  .rm-recepcion-active .app-header h1{min-width:0;font-size:.82rem;line-height:1.2;overflow-wrap:anywhere}
+  .rm-recepcion-active .app-header #back-home,.rm-recepcion-active .app-header #rm-global-export,.rm-recepcion-active .app-header #out-top{min-height:44px!important;padding:7px 4px;font-size:.65rem;white-space:nowrap}
   .rm-module{gap:12px}
   .rm-intro{font-size:.86rem}
   .rm-tabs{flex-wrap:nowrap;overflow-x:auto;margin:0 -2px;padding:0 0 8px;scrollbar-width:thin}
