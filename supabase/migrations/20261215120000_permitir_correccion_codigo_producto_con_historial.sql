@@ -4,14 +4,20 @@ begin;
 
 create table if not exists public.auditoria_cambios_codigo_producto (
   id bigint generated always as identity primary key,
-  producto_id uuid not null,
+  producto_id uuid not null references public.productos(id) on delete restrict,
   codigo_anterior text,
   codigo_nuevo text,
-  cambiado_por uuid not null,
+  cambiado_por uuid not null references auth.users(id) on delete restrict,
   cambiado_en timestamptz not null default now()
 );
 
+alter table public.auditoria_cambios_codigo_producto enable row level security;
 revoke all on table public.auditoria_cambios_codigo_producto from public, anon, authenticated;
+
+-- Evita códigos de barras duplicados. Los productos sin código pueden seguir existiendo.
+create unique index if not exists productos_codigo_barras_unico
+  on public.productos (codigo)
+  where codigo is not null and btrim(codigo) <> '';
 
 create or replace function public.proteger_presentacion_con_movimientos()
 returns trigger
