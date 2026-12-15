@@ -816,8 +816,24 @@ nav button{font-size:.78rem}
 <script src="html5-qrcode.min.js"></script>
 <script src="qrcode.js"></script>
 <script>
-const esPreviewKardex=location.hostname!=='drosalud.vercel.app';
-const sb=supabase.createClient(esPreviewKardex?'https://uorhpljsofnfgzblxcga.supabase.co':'https://fwkaqxzdhqpvvjhixeod.supabase.co',esPreviewKardex?'sb_publishable_wraiN0CZckSyFOp97eIIbQ_-_8NPKZb':'sb_publishable_ZJ24N_m8fFJDa2NZvERl5g_gvd4xbFz');
+// Enrutamiento cerrado: solo se permiten los dominios oficiales de producción y QA.
+const HOST_PRODUCCION = 'drosalud.vercel.app';
+const HOST_QA = 'drosalud-git-qa-entorno-seguro-ci-drosalud.vercel.app';
+const hostActual = location.hostname.toLowerCase();
+const esPreviewKardex = hostActual === HOST_QA;
+if (hostActual !== HOST_PRODUCCION && !esPreviewKardex) {
+  document.title = 'Drosalud | Entorno no autorizado';
+  document.body.innerHTML = '<main style="max-width:620px;margin:12vh auto;padding:28px;font:16px system-ui;color:#17365C"><h1>Entorno no autorizado</h1><p>Abre Drosalud desde el dominio oficial de producción o desde el entorno autorizado de pruebas. No se realizó ninguna conexión a la base de datos.</p></main>';
+  throw new Error('Host no autorizado para Drosalud: ' + hostActual);
+}
+const sb = supabase.createClient(
+  esPreviewKardex
+    ? 'https://uorhpljsofnfgzblxcga.supabase.co'
+    : 'https://fwkaqxzdhqpvvjhixeod.supabase.co',
+  esPreviewKardex
+    ? 'sb_publishable_wraiN0CZckSyFOp97eIIbQ_-_8NPKZb'
+    : 'sb_publishable_ZJ24N_m8fFJDa2NZvERl5g_gvd4xbFz'
+);
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
