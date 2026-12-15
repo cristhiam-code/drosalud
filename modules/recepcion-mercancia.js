@@ -162,7 +162,7 @@
           <div><label>Total del documento</label><input data-doc-total type="number" min="0" step=".01"></div>
         </div>
         <h3>Productos que aparecen en el documento</h3>
-        <p class="mut sm">Ingresa la cantidad facturada en empaques y el precio por empaque. Si el proveedor factura otra presentación, no la conviertas a ojo: debe revisarse antes de guardar.</p>
+        <p class="mut sm">Registra las cantidades tal como aparecen en el documento del proveedor. Escribe cajas o empaques y el precio de cada uno. Drosalud convierte automáticamente a unidades para el inventario.</p>
         <div class="rm-lines">
         ${rows.map(({i,f,remaining})=>'<article class="rm-line"><b>'+esc(i.producto?.nombre||'Producto')+'</b><small>Código '+esc(i.producto?.codigo||'—')+' · Pedido pendiente '+remaining+' unidades · Presentación catálogo '+f+' unidades</small><label>Cantidad documentada (empaques)</label><input type="number" min="0" step="1" value="'+(remaining?Math.ceil(remaining/f):0)+'" data-doc-qty="'+esc(i.id)+'"><label>Precio por empaque (COP)</label><input type="number" min="0" step=".01" value="'+Number(i.costo_unitario_base||0)*f+'" data-doc-price="'+esc(i.id)+'"></article>').join('')}
         </div>
@@ -201,15 +201,18 @@
         <p class="rm-note">Solo registra las unidades que llegaron y fueron aceptadas. No incluyas faltantes, averías ni mercancía rechazada como si hubiera ingresado.</p>
         <div class="rm-lines">${items.map(i=>{
           const got=receivedFor(i.orden_item_id),left=Math.max(0,Number(i.unidades_documentadas)-got),orderItem=linked?.items?.find(x=>x.id===i.orden_item_id),orderLeft=orderItem?Math.max(0,Number(orderItem.unidades_solicitadas)-Number(orderItem.unidades_recibidas)):left,max=Math.min(left,orderLeft);
-          return '<article class="rm-line"><b>'+esc(i.descripcion_documento||i.producto?.nombre||'Producto')+'</b><small>Documento: '+i.unidades_documentadas+' unidades · Ya aceptadas: '+got+' · Costo: '+money(i.costo_unitario_base)+' por unidad</small><label>Unidades aceptadas hoy</label><input type="number" min="0" max="'+max+'" step="1" value="'+max+'" data-rcv="'+esc(i.orden_item_id)+'" data-cost="'+Number(i.costo_unitario_base)+'"><small>Máximo permitido ahora: '+max+' unidades</small></article>';
+          const f=Math.max(1,Number(i.unidades_por_presentacion)||1),maxBoxes=Math.floor(max/f),maxLoose=max%f;
+          return '<article class="rm-line"><b>'+esc(i.descripcion_documento||i.producto?.nombre||'Producto')+'</b><small>En el documento: '+Math.floor(i.unidades_documentadas/f)+' cajas/empaques × '+f+' = '+i.unidades_documentadas+' unidades · Ya aceptadas: '+got+' unidades · Costo: '+money(i.precio_por_presentacion)+' por empaque</small><label>Cajas/empaques aceptados hoy ('+f+' unidades cada uno)</label><input type="number" min="0" max="'+maxBoxes+'" step="1" value="'+maxBoxes+'" data-rcv-boxes="'+esc(i.orden_item_id)+'"><label>Unidades sueltas aceptadas hoy</label><input type="number" min="0" max="'+Math.max(0,f-1)+'" step="1" value="'+maxLoose+'" data-rcv-loose="'+esc(i.orden_item_id)+'"><small data-rcv-equivalent="'+esc(i.orden_item_id)+'">Equivalencia: '+(maxBoxes*f+maxLoose)+' unidades · Máximo: '+max+' unidades</small></article>';
         }).join('')}</div>
         <label>Observaciones de recepción</label><textarea data-rcv-notes rows="2" maxlength="500" placeholder="Ej. llegaron 2 de 3 cajas; una queda pendiente"></textarea>
         <div class="rm-actions"><button class="btn full" data-rcv-save>Confirmar unidades aceptadas e ingresar al inventario</button><button class="btn alt full" data-rm-close>Cancelar</button></div>
       </section></div>`);
-    const overlay=$('[data-rm-overlay]');$('[data-rm-close]',overlay).onclick=()=>overlay.remove();
+    const overlay=$('[data-rm-overlay]');
+    overlay.addEventListener('input',e=>{const input=e.target.closest('[data-rcv-boxes],[data-rcv-loose]');if(!input)return;const id=input.dataset.rcvBoxes||input.dataset.rcvLoose,i=items.find(x=>x.orden_item_id===id),f=Math.max(1,Number(i?.unidades_por_presentacion)||1),boxes=Number($('[data-rcv-boxes="'+id+'"]',overlay).value)||0,loose=Number($('[data-rcv-loose="'+id+'"]',overlay).value)||0,out=$('[data-rcv-equivalent="'+id+'"]',overlay);if(out)out.textContent='Equivalencia: '+(boxes*f+loose)+' unidades';});
+    $('[data-rm-close]',overlay).onclick=()=>overlay.remove();
     $('[data-rcv-save]',overlay).onclick=async e=>{
       if(busy)return;const b=e.currentTarget;
-      const payload=items.map(i=>({orden_item_id:i.orden_item_id,unidades:Number($('[data-rcv="'+i.orden_item_id+'"]',overlay).value),costo_unitario_base:Number(i.costo_unitario_base)})).filter(x=>x.unidades>0);
+      const payload=items.map(i=>{const f=Math.max(1,Number(i.unidades_por_presentacion)||1),boxes=Number($('[data-rcv-boxes="'+i.orden_item_id+'"]',overlay).value)||0,loose=Number($('[data-rcv-loose="'+i.orden_item_id+'"]',overlay).value)||0;return {orden_item_id:i.orden_item_id,unidades:boxes*f+loose,costo_unitario_base:Number(i.costo_unitario_base)}}).filter(x=>x.unidades>0);
       if(!payload.length||payload.some(x=>!Number.isInteger(x.unidades)||x.unidades<1)){status('Indica al menos una cantidad aceptada válida.',true);return}
       busy=true;b.disabled=true;b.textContent='Registrando recepción…';
       try{
