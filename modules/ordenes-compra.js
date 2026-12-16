@@ -9,7 +9,7 @@
   const box=$('#oc-list');if(!box)return;
   box.innerHTML=ordenes.length?ordenes.map(o=>{
    const p=(window.__ocProviders||[]).find(x=>x.id===o.proveedor_id);
-   return '<article class="item"><div class="top"><b>Orden #'+o.numero+'</b><span>'+esc(o.estado)+'</span></div><p class="sm">'+esc(p?.nombre||'Proveedor')+' · '+esc(o.documento_proveedor||'Sin documento')+'</p><div class="acts">'+(o.estado==='borrador'?'<button class="btn alt full" data-oc-approve="'+o.id+'">Aprobar orden</button>':'')+(o.estado==='aprobada'||o.estado==='parcial'?'<button class="btn full" data-oc-receive="'+o.id+'">Registrar recepción</button>':'')+'</div></article>';
+   return '<article class="item"><div class="top"><b>Orden #'+o.numero+'</b><span>'+esc(o.estado)+'</span></div><p class="sm">'+esc(p?.nombre||'Proveedor')+' · '+esc(o.documento_proveedor||'Sin documento')+'</p><div class="acts">'+(o.estado==='borrador'?'<button class="btn alt full" data-oc-approve="'+o.id+'">Aprobar orden</button>':'')+(o.estado==='aprobada'||o.estado==='parcial'?'<button class="btn full" data-oc-go-recepcion="'+o.id+'">Continuar en Compras y recepción</button>':'')+'</div></article>';
   }).join(''):'<p class="mut sm">Todavía no hay órdenes de compra.</p>';
  }
  async function cargarProveedores(){const {data,error}=await sb.from('proveedores').select('id,nombre,activo').eq('activo',true).order('nombre');if(error)throw error;window.__ocProviders=data||[];return data||[]}
@@ -86,33 +86,13 @@
   };
  }
  async function aprobar(id){const {error}=await sb.rpc('aprobar_orden_compra',{p_orden_id:id});if(error)throw error;await cargarOrdenes()}
- async function recibir(id){
-  const operationId=crypto.randomUUID();
-  const {data:items,error}=await sb.from('ordenes_compra_items').select('id,producto_id,unidades_solicitadas,unidades_recibidas,costo_unitario_base,productos(nombre,codigo,unidades_por_caja)').eq('orden_id',id);
-  if(error)throw error;
-  const pendiente=(items||[]).filter(x=>x.unidades_solicitadas>x.unidades_recibidas);
-  if(!pendiente.length)throw new Error('Esta orden ya está recibida completamente.');
-  modal('<h2>Recepción física</h2><p class="mut sm">Registra solo lo que llegó. Los costos pueden variar frente a la orden.</p><label>Factura / documento proveedor</label><input id="oc-receipt-doc" maxlength="100"><label>Filtrar productos de esta orden por nombre o código</label><input id="oc-receipt-search" type="search" placeholder="Buscar en los productos pendientes…" autocomplete="off"><p class="mut sm">El filtro solo oculta líneas; no elimina cantidades ni productos de la recepción.</p><div id="oc-receipt-lines">'+pendiente.map(x=>{const f=Math.max(1,Number(x.productos?.unidades_por_caja)||1),max=x.unidades_solicitadas-x.unidades_recibidas,boxes=Math.floor(max/f),loose=max%f;return '<div class="item oc-receipt-line" data-oc-filter="'+esc([x.productos?.nombre,x.productos?.codigo].join(' '))+'"><b>'+esc(x.productos?.nombre||'Producto')+'</b><p class="mut sm">Código: '+esc(x.productos?.codigo||'Sin código')+' · Pendiente: '+(f===1?max+' unidades':boxes+' cajas × '+f+' + '+loose+' sueltas = '+max+' unidades')+'</p><label>'+(f===1?'Unidades recibidas ahora':'Cajas/empaques recibidos ahora ('+f+' unidades cada uno)')+'</label><input type="number" min="0" max="'+Math.floor(max/f)+'" step="1" value="'+Math.floor(max/f)+'" data-oc-boxes="'+x.id+'"><label '+(f===1?'hidden':'')+'>Unidades sueltas recibidas ahora</label><input type="number" min="0" max="'+Math.max(0,f-1)+'" step="1" value="'+(f===1?0:max%f)+'" data-oc-loose="'+x.id+'" '+(f===1?'disabled hidden':'')+'><label>Costo real por unidad</label><input type="number" min="0" step="0.01" value="'+x.costo_unitario_base+'" data-oc-unitcost="'+x.id+'"></div>'}).join('')+'</div><div class="acts"><button class="btn full" id="oc-save-receipt">Confirmar recepción</button><button class="btn alt full" id="oc-cancel">Cancelar</button></div>');
-  $('#oc-cancel').onclick=cerrar;
-  $('#oc-receipt-search').addEventListener('input',e=>{const normalizarFiltro=valor=>String(valor||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();const q=normalizarFiltro(e.target.value);document.querySelectorAll('#oc-receipt-lines .oc-receipt-line').forEach(el=>{el.hidden=!normalizarFiltro(el.dataset.ocFilter).includes(q)})});
-  $('#oc-save-receipt').onclick=async()=>{
-   const invalid=pendiente.some(x=>{const f=Math.max(1,Number(x.productos?.unidades_por_caja)||1),boxes=Number($('[data-oc-boxes="'+x.id+'"]').value)||0,loose=Number($('[data-oc-loose="'+x.id+'"]').value)||0,max=x.unidades_solicitadas-x.unidades_recibidas;return loose<0||loose>=f||boxes<0||boxes*f+loose>max});
-   if(invalid)throw new Error('Revisa las cajas y unidades sueltas: superan la cantidad pendiente.');
-   const lines=pendiente.map(x=>{const f=Math.max(1,Number(x.productos?.unidades_por_caja)||1),boxes=Number($('[data-oc-boxes="'+x.id+'"]').value)||0,loose=Number($('[data-oc-loose="'+x.id+'"]').value)||0;return {orden_item_id:x.id,unidades:boxes*f+loose,costo_unitario_base:Number($('[data-oc-unitcost="'+x.id+'"]').value)}}).filter(x=>x.unidades>0);
-   if(!lines.length||lines.some(x=>!Number.isInteger(x.unidades)||x.unidades<1||!Number.isFinite(x.costo_unitario_base)||x.costo_unitario_base<0))throw new Error('Ingresa al menos una línea con cantidades y costos válidos.');
-   if(lines.some(x=>x.costo_unitario_base===0)&&!confirm('Hay productos con costo $0. Si no es una muestra gratuita, corrige el costo antes de continuar. ¿Confirmas que realmente tienen costo cero?'))return;
-   const save=$('#oc-save-receipt');if(save.disabled)return;save.disabled=true;save.textContent='Registrando…';
-   try{const {error}=await sb.rpc('registrar_recepcion_compra',{p_orden_id:id,p_documento_proveedor:$('#oc-receipt-doc').value,p_items:lines,p_operacion_id:operationId,p_notas:null});
-    if(error)throw error;cerrar();await cargarOrdenes();await invCargarDatos();alert('Recepción registrada. Kardex y costos actualizados.');
-   }catch(err){save.disabled=false;save.textContent='Reintentar recepción';alert(err.message||'No se pudo confirmar la recepción. Puedes reintentar sin duplicar el movimiento.');}
-  };
- }
+
  document.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   try{
    if(b.id==='oc-new')await nuevaOrden();
    if(b.dataset.ocApprove)await aprobar(b.dataset.ocApprove);
-   if(b.dataset.ocReceive)await recibir(b.dataset.ocReceive);
+   if(b.dataset.ocGoRecepcion){if(typeof show==='function')show('recepcion');else throw new Error('Abre Compras y recepción desde el menú principal.');}
   }catch(err){console.error(err);alert(err.message||'Error en compras');}
  });
  document.addEventListener('click',e=>{const b=e.target.closest('[data-home="neg"]');if(b)setTimeout(()=>{cargarOrdenes().catch(err=>console.error(err));cargarProveedores().catch(()=>{})},50)});
