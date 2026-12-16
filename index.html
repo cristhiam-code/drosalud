@@ -265,17 +265,17 @@ nav button[aria-current="true"]{color:var(--pri);font-weight:800;box-shadow:inse
 #lg{max-width:420px;margin:0 auto;padding:40px 16px}
 #imp{background:var(--soft);border-radius:12px;padding:12px;margin:8px 16px;max-width:608px}
 @media(min-width:640px){#imp{margin:8px auto}}
-.g{display:grid;grid-template-columns:minmax(0,1fr) minmax(72px,auto) minmax(100px,1.15fr) auto;gap:4px;margin:3px 0;font-size:.72rem;align-items:start}.g span:nth-child(n+2){text-align:right}.g span:nth-child(2),.g span:nth-child(3){white-space:normal;overflow-wrap:anywhere;line-height:1.2}.g.h{font-weight:700}
+.g{display:grid;grid-template-columns:minmax(0,1fr) 30px 30px 76px;gap:4px;margin:3px 0;font-size:.68rem;align-items:center}.g span:first-child{white-space:nowrap;overflow:hidden;text-overflow:clip}.g span:nth-child(n+2){text-align:right;white-space:nowrap}.g.h{font-weight:700}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .ck{display:flex;align-items:center;gap:10px;margin:8px 0;color:var(--ink);font-weight:400;font-size:1rem}
 .cons{border:1px solid var(--line);border-radius:12px;padding:4px 12px;margin:12px 0}
 .cons details{margin:2px 0 8px;font-size:.9rem}
 .cons summary{cursor:pointer;color:var(--mut)}
 .ck input{width:22px;height:22px;margin:0;padding:0;flex:none}
-.tkt.big{font-size:1.05rem}.tkt.big .g{font-size:.82rem;grid-template-columns:minmax(0,1fr) minmax(82px,auto) minmax(120px,1.15fr) auto}
+.tkt.big{font-size:1.05rem}.tkt.big .g{font-size:.72rem;grid-template-columns:minmax(0,1fr) 34px 34px 84px}
 #prev{margin:8px 0 16px}
 .tkt .nota{font-size:.72rem;margin-top:10px;line-height:1.3;text-wrap:balance}
-.g.gl .gn{grid-column:1/-1;text-align:left}
+
 .seg{display:flex;gap:6px;background:var(--soft);padding:4px;border-radius:12px;margin-bottom:12px}
 .cj-line{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
 .inv-cols{display:grid;grid-template-columns:minmax(0,1fr) 82px 82px;gap:8px;align-items:center}.inv-cols>*:nth-child(n+2){text-align:right}
@@ -1205,13 +1205,13 @@ const info=infoLines(r),ext=extLines(r,it),hd=head(),itemsAgrupados=agruparItems
 const wrap=(t,w,z)=>{x.font=fs(z||20);const o=[];let l='';for(const q of t.split(' ')){const s=l?l+' '+q:q;if(x.measureText(s).width>w&&l){o.push(l);l=q}else l=s}o.push(l);return o};
 c.width=W*R;const infoRows=info.flatMap(s=>wrap(s,W-m*2)),rawRows=itemsAgrupados.map(g=>({name:g.nombre,q:String(g.cajas),u:String(g.unidades),a:money(g.total)}));
 let xT=W-m,xU=W-m-u(120),xQ=W-m-u(250),nw=xQ-m-40,valueSize=u(20),valueFont=fs(20);
-if(forPrint){const qs=rawRows.map(q=>q.q),us=rawRows.map(q=>q.u),as=rawRows.map(q=>q.a).concat(ext.map(q=>q[1]),money(r.total)),meas=(a,ft)=>{x.font=ft;return Math.max(...a.map(s=>x.measureText(s).width))},gp=u(12),minName=u(190),hf=fs(17,1);let vs=u(20),cw;const cc=()=>{const vf=vs+'px '+f;return{vf,Q:Math.max(meas(qs,vf),meas(['CANT'],hf)),U:Math.max(meas(us,vf),meas(['VR UNIT'],hf)),A:Math.max(meas(as,vf),meas(['TOTAL'],hf))}};cw=cc();while(W-m*2-(cw.Q+cw.U+cw.A+gp*3)<minName&&vs>16){vs--;cw=cc()}valueSize=vs;valueFont=cw.vf;xT=W-m;xU=xT-cw.A-gp;xQ=xU-cw.U-gp;nw=xQ-cw.Q-gp-m}
-const gap=u(10),rows=rawRows.map(q=>{const t=wrap(q.name,nw);return t.length>1?{t:wrap(q.name,W-m*2),long:1,q:q.q,u:q.u,a:q.a}:{t,q:q.q,u:q.u,a:q.a}});
+if(forPrint){const qs=rawRows.map(q=>q.q),us=rawRows.map(q=>q.u),as=rawRows.map(q=>q.a).concat(ext.map(q=>q[1]),money(r.total)),meas=(a,ft)=>{x.font=ft;return Math.max(...a.map(s=>x.measureText(s).width))},gp=u(12),minName=u(190),hf=fs(17,1);let vs=u(20),cw;const cc=()=>{const vf=vs+'px '+f;return{vf,Q:Math.max(meas(qs,vf),meas(['CAJ'],hf)),U:Math.max(meas(us,vf),meas(['UNI'],hf)),A:Math.max(meas(as,vf),meas(['TOTAL'],hf))}};cw=cc();while(W-m*2-(cw.Q+cw.U+cw.A+gp*3)<minName&&vs>16){vs--;cw=cc()}valueSize=vs;valueFont=cw.vf;xT=W-m;xU=xT-cw.A-gp;xQ=xU-cw.U-gp;nw=xQ-cw.Q-gp-m}
+const gap=u(10),rows=rawRows.map(q=>({name:q.name,q:q.q,u:q.u,a:q.a}));
 const msgT=r.cot?'Gracias por su interés':cfg.msg,notaT=r.cot?cfg.cotNota:cfg.nota;const pagoOn=mostrarPago(r),qrC=pagoOn?qrCanvas(forPrint?5:4,W-m*2):null,qrW=qrC?qrC.width:0;const bal=(t,w,z)=>{x.font=fs(z);const tw=x.measureText(t).width,n0=Math.ceil(tw/w);if(n0<=1)return[t];for(let n=n0;n<=n0+3;n++){for(let k=tw/n;k<=w;k+=4){const o=wrap(t,k,z);if(o.length<=n)return o}}return wrap(t,w,z)};const nl=notaT?notaT.split('\n').flatMap(s=>bal(s,W-m*2,16)):[];const lgI=cfg.sLogo?(forPrint?LOGO.b:LOGO.c):null,lgOK=!!(lgI&&lgI.complete&&lgI.naturalWidth>0),lgW=lgOK?Math.round(W*.6):0,lgH=lgOK?Math.round(lgW*lgI.naturalHeight/lgI.naturalWidth):0;const run=d=>{let y=m+u(24)+(lgOK?lgH+u(10):0);if(d&&lgOK)x.drawImage(lgI,(W-lgW)/2,m,lgW,lgH);const T=(s,px,al,py)=>{if(d){x.textAlign=al||'left';const yy=py==null?y:py;x.fillText(s,px,yy);if(forPrint)x.fillText(s,px+.5,yy)}},D=()=>{if(d){x.setLineDash([8,6]);x.beginPath();x.moveTo(m,y);x.lineTo(W-m,y);x.stroke()}};
 x.font=fs(28,1);T(cfg.biz,W/2,'center');x.font=fs(20);hd.forEach(s=>{y+=u(26);T(s,W/2,'center')});
 y+=u(18);D();y+=u(32);x.font=fs(22,1);T(titulo(r),W/2,'center');x.font=fs(20);if(r.anulado){y+=lh;x.font=fs(22,1);T('** ANULADO **',W/2,'center');x.font=fs(20)}infoRows.forEach(s=>{y+=lh;T(s,m)});
 y+=u(14);D();y+=u(26);x.font=fs(17,1);T('PRODUCTO',m);T('CAJ',xQ,'right');T('UNI',xU,'right');T('TOTAL',xT,'right');y+=u(10);D();y+=u(26);x.font=forPrint?valueFont:fs(20);
-rows.forEach(q=>{if(q.long){q.t.forEach((l,k)=>T(l,m,'left',y+k*lh));y+=q.t.length*lh;T(q.q,xQ,'right');T(q.u,xU,'right');T(q.a,xT,'right');y+=lh+gap}else{T(q.q,xQ,'right');T(q.u,xU,'right');T(q.a,xT,'right');q.t.forEach((l,k)=>T(l,m,'left',y+k*lh));y+=q.t.length*lh+gap}});
+rows.forEach(q=>{T(q.q,xQ,'right');T(q.u,xU,'right');T(q.a,xT,'right');let nameSize=forPrint?valueSize:20;x.font=fs(nameSize);while(x.measureText(q.name).width>nw&&nameSize>10){nameSize--;x.font=fs(nameSize)}T(q.name,m,'left');y+=lh+gap;x.font=forPrint?valueFont:fs(20)});
 y-=u(8);D();y+=u(30);x.font=forPrint?valueFont:fs(20);ext.forEach(e=>{T(e[0],m);T(e[1],xT,'right');y+=lh});if(ext.length){y-=lh-u(17);D();y+=u(30)}
 x.font=fs(26,1);T(r.cot?'TOTAL':'TOTAL A PAGAR',m);T(money(r.total),xT,'right');x.font=forPrint?valueFont:fs(20);if(cfg.sPago&&r.forma_pago){y+=lh+4;T('Forma de pago: '+r.forma_pago,m)}payLines(r).forEach(e=>{y+=lh;T(e[0],m);T(e[1],xT,'right')});if(pagoOn){y+=u(24);D();y+=u(34);x.font=fs(20,1);T('PAGA CON Bre-B',W/2,'center');if(cfg.breb){x.font=fs(24,1);y+=u(32);T('Llave: '+cfg.breb,W/2,'center')}x.font=fs(20);if(cfg.pagoTitular){y+=u(28);T(cfg.pagoTitular,W/2,'center')}if(r.cot){y+=u(28);T('Valor a pagar: '+money(r.total),W/2,'center')}if(qrC){y+=u(14);if(d){x.imageSmoothingEnabled=false;x.drawImage(qrC,(W-qrW)/2,y,qrW,qrW)}y+=qrW+u(4);x.font=fs(16);y+=u(18);T('Escanea con la app de tu banco',W/2,'center');x.font=fs(20)}}
 if(msgT){y+=u(46);T(msgT,W/2,'center')}if(nl.length){y+=u(msgT?16:46);x.font=fs(16);nl.forEach(l=>{y+=u(24);T(l,W/2,'center')})}return y+m+(forPrint?u(44):0)};
