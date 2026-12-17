@@ -6,7 +6,7 @@
 
   const state = {
     user: null, role: null, products: [], negativeProducts: [], providers: [], pedidos: [], items: [],
-    orders: [], orderItems: [], suggested: [], formItems: [], editing: null,
+    orders: [], orderItems: [], urgentCommitments: {}, suggested: [], formItems: [], editing: null,
     operationIds: {}, mode: 'inicio', loading: false, suggestedCalculatedAt: null, selectedPedidoId: null
   };
 
@@ -162,10 +162,10 @@
       getAll(() => sb.from('inventario_saldos').select('producto_id,saldo_unidades').order('producto_id'))
     ]);
     state.products = products || [];
-    const negativeIds = new Set((balances || [])
-      .filter(row => Number(row.saldo_unidades) < 0)
-      .map(row => row.producto_id));
-    state.negativeProducts = state.products.filter(product => negativeIds.has(product.id));
+    const balanceByProduct = new Map((balances || []).map(row => [row.producto_id, Number(row.saldo_unidades) || 0]));
+    state.negativeProducts = state.products
+      .filter(product => (balanceByProduct.get(product.id) || 0) < 0)
+      .map(product => ({...product, saldo_unidades: balanceByProduct.get(product.id) || 0}));
     state.providers = providers || [];
     state.pedidos = pedidos || [];
 
@@ -189,6 +189,17 @@
           .in('orden_id', orderIds)
           .order('creado_en'))
       : [];
+
+    // Compromisos vigentes: una compra pendiente ya cubre parte del saldo negativo.
+    // No contar órdenes canceladas ni volver a pedir unidades ya comprometidas.
+    const orderById = new Map(state.orders.map(order => [order.id, order]));
+    state.urgentCommitments = {};
+    state.orderItems.forEach(item => {
+      const order = orderById.get(item.orden_id);
+      if (!order || !['aprobada','parcial'].includes(order.estado) || !item.producto_id) return;
+      const remaining = Math.max(0, (Number(item.unidades_solicitadas) || 0) - (Number(item.unidades_recibidas) || 0));
+      state.urgentCommitments[item.producto_id] = (state.urgentCommitments[item.producto_id] || 0) + remaining;
+    });
   }
 
   function itemsFor(pedidoId) {
@@ -306,9 +317,12 @@
     const urgentRows = state.formItems.map((item,index) => {
       const product = state.products.find(row => row.id === item.producto_id);
       const packageUnits = Math.max(1,Number(product?.unidades_por_caja) || 1);
+      const balance = state.negativeProducts.find(row => row.id === item.producto_id);
+      const deficit = Math.max(0, Math.abs(Number(balance?.saldo_unidades) || 0));
+      const committed = state.urgentCommitments[item.producto_id] || 0;
       return `<tr>
         <td><strong>${esc(product?.codigo || '—')}</strong></td>
-        <td>${esc(product?.nombre || item.producto_nombre)}</td>
+        <td>${esc(product?.nombre || item.producto_nombre)}<small>Déficit: ${units(deficit)} · Ya pedido: ${units(committed)} · Falta: ${units(Math.max(0,deficit-committed))}</small></td>
         <td>${units(packageUnits)}</td>
         <td>${formatBoxes(Number(item.cantidad_solicitada) / packageUnits)}</td>
         <td><button type="button" class="pedidos-remove" data-action="remove-line" data-index="${index}" aria-label="Quitar producto">×</button></td>
@@ -889,6 +903,18 @@
         const productName = product?.nombre || name;
         const packageUnits = urgentMode ? Math.max(1,Number(product?.unidades_por_caja) || 1) : 1;
         const requestedUnits = urgentMode ? quantity * packageUnits : quantity;
+        if (urgentMode) {
+          const balance = state.negativeProducts.find(row => row.id === product.id);
+          const deficit = Math.max(0, Math.abs(Number(balance?.saldo_unidades) || 0));
+          const committed = state.urgentCommitments[product.id] || 0;
+          const alreadyInThisDraft = state.formItems
+            .filter(item => item.producto_id === product.id)
+            .reduce((sum,item) => sum + (Number(item.cantidad_solicitada) || 0),0);
+          const outstanding = Math.max(0, deficit - committed - alreadyInThisDraft);
+          const maxBoxes = Math.ceil(outstanding / packageUnits);
+          if (outstanding <= 0) throw new Error('Este producto ya está cubierto por órdenes de compra pendientes. No lo agregues otra vez.');
+          if (quantity > maxBoxes) throw new Error('La cantidad supera lo que falta por cubrir. Déficit: ' + units(deficit) + ' · Ya pedido: ' + units(committed) + ' · Pendiente real: ' + units(outstanding) + ' unidades (' + maxBoxes + ' cajas máximo).');
+        }
         const existing = state.formItems.find(item => product
           ? item.producto_id === product.id
           : !item.producto_id && norm(item.producto_nombre) === norm(productName));
