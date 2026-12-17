@@ -165,8 +165,9 @@
         </div>
         <h3>Productos que aparecen en el documento</h3>
         <p class="mut sm">Registra las cantidades tal como aparecen en el documento del proveedor. Ejemplo: 3 cajas × 20 tabletas = 60 unidades. Escribe el precio de cada caja; Drosalud convierte automáticamente a unidades para el inventario.</p>
+        <p class="rm-error" data-rm-dialog-error role="alert" hidden></p>
         <div class="rm-lines">
-        ${rows.map(({i,f,remaining})=>'<article class="rm-line"><b>'+esc(i.producto?.nombre||'Producto')+'</b><small>Código '+esc(i.producto?.codigo||'—')+' · Pedido pendiente: '+presentationQty(remaining,f)+'</small><label>Cantidad facturada (cajas/empaques de '+f+' unidades)</label><input type="number" min="0" step="1" value="'+(remaining?Math.ceil(remaining/f):0)+'" data-doc-qty="'+esc(i.id)+'"><small data-doc-equivalent="'+esc(i.id)+'">Equivalencia: '+(Math.ceil(remaining/f)*f)+' unidades</small><label>Precio por caja/empaque (COP)</label><input type="number" min="0" step=".01" value="'+Number(i.costo_unitario_base||0)*f+'" data-doc-price="'+esc(i.id)+'"></article>').join('')}
+        ${rows.map(({i,f,remaining})=>'<article class="rm-line"><b>'+esc(i.producto?.nombre||'Producto')+'</b><small>Código '+esc(i.producto?.codigo||'—')+' · Pedido pendiente: '+presentationQty(remaining,f)+'</small><label>Cantidad facturada (cajas/empaques de '+f+' unidades)</label><input type="number" min="0" step="1" value="'+Math.floor(remaining/f)+'" data-doc-qty="'+esc(i.id)+'"><small data-doc-equivalent="'+esc(i.id)+'">Equivalencia: '+(Math.ceil(remaining/f)*f)+' unidades</small><label>Precio por caja/empaque (COP)</label><input type="number" min="0" step=".01" value="'+Number(i.costo_unitario_base||0)*f+'" data-doc-price="'+esc(i.id)+'"></article>').join('')}
         </div>
         <label>Observaciones</label><textarea data-doc-notes rows="2" maxlength="500" placeholder="Descuentos, diferencias o notas del proveedor"></textarea>
         <p class="rm-note">Guardar el documento no modifica inventario ni el costo vigente. El costo se actualiza al confirmar la recepción aceptada.</p>
@@ -178,17 +179,22 @@
     $('[data-doc-save]',overlay).onclick=async e=>{
       if(busy)return;
       const b=e.currentTarget,number=$('[data-doc-number]',overlay).value.trim();
-      if(!number){status('Escribe el número de factura o remisión.',true);return}
-      const items=rows.map(({i,f})=>({orden_item_id:i.id,descripcion_documento:i.producto?.nombre||'Producto',presentacion_documento:'Empaque x '+f,unidades_por_presentacion:f,cantidad_documentada:Number($('[data-doc-qty="'+i.id+'"]',overlay).value),precio_por_presentacion:Number($('[data-doc-price="'+i.id+'"]',overlay).value)})).filter(x=>x.cantidad_documentada>0);
-      if(!items.length||items.some(x=>!Number.isInteger(x.cantidad_documentada)||x.cantidad_documentada<1||!Number.isFinite(x.precio_por_presentacion)||x.precio_por_presentacion<0)){status('Revisa las cantidades y los precios de las líneas.',true);return}
+      if(!number){const el=$('[data-rm-dialog-error]',overlay);if(el){el.textContent='Escribe el número de factura o remisión.';el.hidden=false;}else status('Escribe el número de factura o remisión.',true);return}
+      const items=rows.map(({i,f,remaining})=>({orden_item_id:i.id,descripcion_documento:i.producto?.nombre||'Producto',presentacion_documento:'Empaque x '+f,unidades_por_presentacion:f,cantidad_documentada:Number($('[data-doc-qty="'+i.id+'"]',overlay).value),precio_por_presentacion:Number($('[data-doc-price="'+i.id+'"]',overlay).value),maximo_unidades_pendientes:remaining})).filter(x=>x.cantidad_documentada>0);
+      const dialogError = message => {const el=$('[data-rm-dialog-error]',overlay);if(el){el.textContent=message;el.hidden=false;}else status(message,true);};
+      if(items.some(x=>x.cantidad_documentada*f> x.maximo_unidades_pendientes)){
+        dialogError('La cantidad del documento supera lo autorizado en la orden. Corrige la cantidad de la orden antes de registrar una caja completa.');
+        return;
+      }
+      if(!items.length||items.some(x=>!Number.isInteger(x.cantidad_documentada)||x.cantidad_documentada<1||!Number.isFinite(x.precio_por_presentacion)||x.precio_por_presentacion<0)){dialogError('Revisa las cantidades y los precios de las líneas.');return}
       const vals=['[data-doc-sub]','[data-doc-discount]','[data-doc-tax]','[data-doc-freight]','[data-doc-total]'].map(s=>$(s,overlay).value);
-      if(vals.some(v=>v!==''&&(!Number.isFinite(Number(v))||Number(v)<0))){status('Los importes no pueden ser negativos.',true);return}
+      if(vals.some(v=>v!==''&&(!Number.isFinite(Number(v))||Number(v)<0))){dialogError('Los importes no pueden ser negativos.');return}
       busy=true;b.disabled=true;b.textContent='Guardando documento…';
       try{
         const {error}=await sb.rpc('registrar_documento_proveedor',{p_orden_id:order.id,p_tipo_documento:$('[data-doc-type]',overlay).value,p_numero_documento:number,p_fecha_emision:$('[data-doc-date]',overlay).value||null,p_subtotal:vals[0]===''?null:Number(vals[0]),p_descuentos:Number(vals[1]||0),p_impuestos:Number(vals[2]||0),p_flete:Number(vals[3]||0),p_total:vals[4]===''?null:Number(vals[4]),p_notas:$('[data-doc-notes]',overlay).value.trim()||null,p_items:items});
         if(error)throw error;
         overlay.remove();active='documentos';await load();status('Documento guardado. Aún no se ha modificado el inventario.');
-      }catch(err){status(err.message||'No se pudo guardar el documento.',true);b.disabled=false;b.textContent='Reintentar guardar'}
+      }catch(err){dialogError(err.message||'No se pudo guardar el documento.');b.disabled=false;b.textContent='Reintentar guardar'}
       finally{busy=false}
     };
   }
@@ -202,6 +208,7 @@
       <div class="rm-overlay" data-rm-overlay><section class="rm-dialog" role="dialog" aria-modal="true">
         <h2>Confirmar recepción física</h2><p class="mut sm">${esc(doc.tipo_documento.toUpperCase())} ${esc(doc.numero_documento)} · ${esc(doc.proveedor?.nombre||'Proveedor')}</p>
         <p class="rm-note">Solo registra las unidades que llegaron y fueron aceptadas. No incluyas faltantes, averías ni mercancía rechazada como si hubiera ingresado.</p>
+        <p class="rm-error" data-rm-dialog-error role="alert" hidden></p>
         <div class="rm-lines">${items.map(i=>{
           const got=receivedFor(i.orden_item_id),left=Math.max(0,Number(i.unidades_documentadas)-got),orderItem=linked?.items?.find(x=>x.id===i.orden_item_id),orderLeft=orderItem?Math.max(0,Number(orderItem.unidades_solicitadas)-Number(orderItem.unidades_recibidas)):left,max=Math.min(left,orderLeft);
           const f=Math.max(1,Number(i.unidades_por_presentacion)||1),maxBoxes=Math.floor(max/f),maxLoose=max%f;
@@ -216,15 +223,16 @@
     $('[data-rcv-save]',overlay).onclick=async e=>{
       if(busy)return;const b=e.currentTarget;
       const invalid=items.some(i=>{const f=Math.max(1,Number(i.unidades_por_presentacion)||1),boxes=Number($('[data-rcv-boxes="'+i.orden_item_id+'"]',overlay).value)||0,loose=Number($('[data-rcv-loose="'+i.orden_item_id+'"]',overlay).value)||0,got=receivedFor(i.orden_item_id),left=Math.max(0,Number(i.unidades_documentadas)-got),orderItem=linked?.items?.find(x=>x.id===i.orden_item_id),orderLeft=orderItem?Math.max(0,Number(orderItem.unidades_solicitadas)-Number(orderItem.unidades_recibidas)):left,max=Math.min(left,orderLeft);return boxes<0||loose<0||loose>=f||boxes*f+loose>max});
-      if(invalid){status('Revisa las cajas y unidades sueltas: la cantidad supera lo pendiente o las unidades sueltas no corresponden.',true);return}
+      const dialogError = message => {const el=$('[data-rm-dialog-error]',overlay);if(el){el.textContent=message;el.hidden=false;}else status(message,true);};
+      if(invalid){dialogError('Revisa las cajas y unidades sueltas: la cantidad supera lo pendiente o las unidades sueltas no corresponden.');return}
       const payload=items.map(i=>{const f=Math.max(1,Number(i.unidades_por_presentacion)||1),boxes=Number($('[data-rcv-boxes="'+i.orden_item_id+'"]',overlay).value)||0,loose=Number($('[data-rcv-loose="'+i.orden_item_id+'"]',overlay).value)||0;return {orden_item_id:i.orden_item_id,unidades:boxes*f+loose,costo_unitario_base:Number(i.costo_unitario_base)}}).filter(x=>x.unidades>0);
-      if(!payload.length||payload.some(x=>!Number.isInteger(x.unidades)||x.unidades<1)){status('Indica al menos una cantidad aceptada válida.',true);return}
+      if(!payload.length||payload.some(x=>!Number.isInteger(x.unidades)||x.unidades<1)){dialogError('Indica al menos una cantidad aceptada válida.');return}
       busy=true;b.disabled=true;b.textContent='Registrando recepción…';
       try{
         const {error}=await sb.rpc('registrar_recepcion_compra_documentada',{p_orden_id:linked?.id||doc.ordenes?.[0],p_documento_id:doc.id,p_items:payload,p_operacion_id:op,p_notas:$('[data-rcv-notes]',overlay).value.trim()||null});
         if(error)throw error;
         overlay.remove();active='recepciones';await load();window.invCargarDatos?.();status('Recepción confirmada. Las unidades aceptadas ingresaron al inventario y Kardex.');
-      }catch(err){status(err.message||'No se pudo registrar la recepción.',true);b.disabled=false;b.textContent='Reintentar recepción'}
+      }catch(err){dialogError(err.message||'No se pudo registrar la recepción.');b.disabled=false;b.textContent='Reintentar recepción'}
       finally{busy=false}
     };
   }
