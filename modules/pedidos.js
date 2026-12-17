@@ -162,10 +162,10 @@
       getAll(() => sb.from('inventario_saldos').select('producto_id,saldo_unidades').order('producto_id'))
     ]);
     state.products = products || [];
-    const negativeIds = new Set((balances || [])
-      .filter(row => Number(row.saldo_unidades) < 0)
-      .map(row => row.producto_id));
-    state.negativeProducts = state.products.filter(product => negativeIds.has(product.id));
+    const balanceByProduct = new Map((balances || []).map(row => [row.producto_id, Number(row.saldo_unidades) || 0]));
+    state.negativeProducts = state.products
+      .filter(product => (balanceByProduct.get(product.id) || 0) < 0)
+      .map(product => ({...product, saldo_unidades: balanceByProduct.get(product.id) || 0}));
     state.providers = providers || [];
     state.pedidos = pedidos || [];
 
