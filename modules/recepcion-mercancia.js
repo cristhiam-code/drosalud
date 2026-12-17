@@ -13,7 +13,7 @@
   const displayName = v => String(v||'—').trim().toLocaleLowerCase('es-CO')==='anonimo'?'Anónimo':String(v||'—');
   const isOverdue = v => Number.isFinite(new Date(v).getTime()) && (Date.now()-new Date(v).getTime())>14*864e5;
   const factor = p => Math.max(1,Number(p?.unidades_por_caja)||1);
-  let orders=[], docs=[], receipts=[], costs=[], audit=[], busy=false, active='ordenes';
+  let orders=[], docs=[], receipts=[], costs=[], audit=[], orderAudit=[], busy=false, active='ordenes';
 
   function status(msg,error=false){
     const el=$('[data-rm-status]');
@@ -25,16 +25,17 @@
     return '<span class="rm-state '+cls+'">'+esc(map[state]||state||'—')+'</span>';
   }
   async function fetchData(){
-    const [o,d,l,r,c,a]=await Promise.all([
+    const [o,d,l,r,c,a,oa]=await Promise.all([
       sb.from('ordenes_compra').select('id,numero,proveedor_id,estado,documento_proveedor,creado_en,proveedor:proveedores(nombre),items:ordenes_compra_items(id,producto_id,unidades_solicitadas,unidades_recibidas,costo_unitario_base,producto:productos(id,nombre,codigo,unidades_por_caja))').in('estado',['aprobada','parcial','recibida']).order('creado_en',{ascending:false}),
       sb.from('documentos_proveedor').select('id,proveedor_id,tipo_documento,numero_documento,fecha_emision,subtotal,descuentos,impuestos,flete,total,estado,notas,creado_en,proveedor:proveedores(nombre)').order('creado_en',{ascending:false}).limit(300),
       sb.from('documentos_proveedor_items').select('id,documento_id,orden_item_id,producto_id,descripcion_documento,presentacion_documento,unidades_por_presentacion,cantidad_documentada,unidades_documentadas,precio_por_presentacion,costo_unitario_base,producto:productos(nombre,codigo)').order('creado_en',{ascending:true}).limit(1500),
       sb.from('recepciones_compra').select('id,numero,orden_id,proveedor_id,documento_id,documento_proveedor,recibido_en,proveedor:proveedores(nombre),items:recepciones_compra_items(id,orden_item_id,producto_id,unidades,costo_unitario_base,producto:productos(nombre,codigo))').order('recibido_en',{ascending:false}).limit(500),
       sb.from('historial_costos').select('id,producto_id,proveedor_id,costo_unitario_base,costo_presentacion,unidades_por_presentacion,origen,referencia_id,registrado_por,registrado_en').order('registrado_en',{ascending:false}).limit(300),
-      esAdminDrosalud() ? sb.from('auditoria_precios').select('id,producto_id,producto_nombre,campo,valor_anterior,valor_nuevo,usuario_email,rol,motivo,creado_en').order('creado_en',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null})
+      esAdminDrosalud() ? sb.from('auditoria_precios').select('id,producto_id,producto_nombre,campo,valor_anterior,valor_nuevo,usuario_email,rol,motivo,creado_en').order('creado_en',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null}),
+      esAdminDrosalud() ? sb.from('ordenes_compra_items_auditoria').select('id,orden_item_id,orden_id,producto_id,campo,valor_anterior,valor_nuevo,motivo,cambiado_por,cambiado_en').order('cambiado_en',{ascending:false}).limit(300) : Promise.resolve({data:[],error:null})
     ]);
-    for(const x of [o,d,l,r,c,a]) if(x.error) throw x.error;
-    orders=o.data||[]; docs=d.data||[]; receipts=r.data||[]; costs=c.data||[]; audit=a.data||[];
+    for(const x of [o,d,l,r,c,a,oa]) if(x.error) throw x.error;
+    orders=o.data||[]; docs=d.data||[]; receipts=r.data||[]; costs=c.data||[]; audit=a.data||[]; orderAudit=oa.data||[];
     const links=await sb.from('documentos_proveedor_ordenes').select('documento_id,orden_id');
     if(links.error) throw links.error;
     const linesByDoc=new Map();
@@ -118,7 +119,7 @@
                 const rem=(o.items||[]).reduce((s,i)=>s+Math.max(0,Number(i.unidades_solicitadas)-Number(i.unidades_recibidas)),0);
                 const detail=(o.items||[]).filter(i=>Number(i.unidades_solicitadas)>Number(i.unidades_recibidas)).slice(0,3).map(i=>{const left=Number(i.unidades_solicitadas)-Number(i.unidades_recibidas);return esc(i.producto?.nombre||'Producto')+': '+presentationQty(left,factor(i.producto))}).join('<br>');
                 const overdue=isOverdue(o.creado_en);
-                return '<tr><td data-label="Orden"><b>OC-'+esc(o.numero)+'</b>'+(overdue?'<span class="rm-overdue">Atrasada</span>':'')+'</td><td data-label="Proveedor">'+esc(displayName(o.proveedor?.nombre))+'</td><td data-label="Productos">'+(o.items||[]).length+'</td><td data-label="Pendiente">'+unitLabel(rem)+(detail?'<small class="rm-note">'+detail+'</small>':'')+'</td><td data-label="Acción"><button class="btn alt rm-secondary-action" data-rm-doc="'+esc(o.id)+'">Registrar factura / remisión</button></td></tr>';
+                return '<tr><td data-label="Orden"><b>OC-'+esc(o.numero)+'</b>'+(overdue?'<span class="rm-overdue">Atrasada</span>':'')+'</td><td data-label="Proveedor">'+esc(displayName(o.proveedor?.nombre))+'</td><td data-label="Productos">'+(o.items||[]).length+'</td><td data-label="Pendiente">'+unitLabel(rem)+(detail?'<small class="rm-note">'+detail+'</small>':'')+'</td><td data-label="Acción">'+(esAdminDrosalud()?'<button class="btn alt rm-secondary-action" data-rm-correct-order="'+esc(o.id)+'">Corregir orden</button> ':'')+'<button class="btn alt rm-secondary-action" data-rm-doc="'+esc(o.id)+'">Registrar factura / remisión</button></td></tr>';
               }).join('')}
               </tbody></table></div>
             </section>`).join('')||'<div class="rm-empty-state">No hay órdenes autorizadas pendientes.</div>'}
@@ -140,10 +141,41 @@
           <div class="rm-table-wrap"><table class="rm-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Origen</th><th>Proveedor</th><th>Costo unidad</th><th>Costo empaque</th><th>Presentación</th></tr></thead><tbody>
           ${costs.map(c=>'<tr><td data-label="Fecha">'+date(c.registrado_en)+'</td><td data-label="Producto"><b>'+esc((P.find(p=>p.id===c.producto_id)||{}).nombre||c.producto_id)+'</b></td><td data-label="Origen">'+esc(c.origen)+'</td><td data-label="Proveedor">'+esc(displayName((docs.find(d=>d.proveedor_id===c.proveedor_id)||{}).proveedor?.nombre))+'</td><td data-label="Costo unidad">'+money(c.costo_unitario_base)+'</td><td data-label="Costo empaque">'+money(c.costo_presentacion)+'</td><td data-label="Presentación">'+esc(c.unidades_por_presentacion)+' und.</td></tr>').join('')||'<tr><td colspan="7" class="rm-empty">No hay cambios de costo registrados.</td></tr>'}
           </tbody></table></div>
-          ${esAdminDrosalud()?'<div class="rm-panel-head"><h3>Auditoría de precios del catálogo</h3></div><div class="rm-table-wrap"><table class="rm-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Campo</th><th>Antes</th><th>Ahora</th><th>Usuario</th><th>Motivo</th></tr></thead><tbody>'+audit.map(a=>'<tr><td data-label="Fecha">'+date(a.creado_en)+'</td><td data-label="Producto"><b>'+esc(a.producto_nombre||a.producto_id)+'</b></td><td data-label="Campo">'+esc(a.campo==='precio_compra'?'Costo compra':'Precio venta')+'</td><td data-label="Antes">'+money(a.valor_anterior)+'</td><td data-label="Ahora">'+money(a.valor_nuevo)+'</td><td data-label="Usuario">'+esc(a.usuario_email||'—')+'</td><td data-label="Motivo">'+esc(a.motivo||'No indicado en el registro anterior')+'</td></tr>').join('')||'<tr><td colspan="7" class="rm-empty">No hay cambios de precios registrados.</td></tr>'+'</tbody></table></div>':'<p class="rm-note">La auditoría detallada de cambios de precio está disponible para administración.</p>'}
+          ${esAdminDrosalud()?'<div class="rm-panel-head"><h3>Auditoría de correcciones de órdenes</h3></div><div class="rm-table-wrap"><table class="rm-table"><thead><tr><th>Fecha</th><th>Orden</th><th>Producto</th><th>Campo</th><th>Antes</th><th>Ahora</th><th>Motivo</th></tr></thead><tbody>'+orderAudit.map(a=>'<tr><td data-label="Fecha">'+date(a.cambiado_en)+'</td><td data-label="Orden">OC-'+esc((orders.find(o=>o.id===a.orden_id)||{}).numero||'—')+'</td><td data-label="Producto">'+esc((P.find(p=>p.id===a.producto_id)||{}).nombre||a.producto_id)+'</td><td data-label="Campo">'+esc(a.campo==='unidades_solicitadas'?'Unidades autorizadas':'Costo por unidad')+'</td><td data-label="Antes">'+(a.campo==='unidades_solicitadas'?esc(a.valor_anterior):money(a.valor_anterior))+'</td><td data-label="Ahora">'+(a.campo==='unidades_solicitadas'?esc(a.valor_nuevo):money(a.valor_nuevo))+'</td><td data-label="Motivo">'+esc(a.motivo)+'</td></tr>').join('')||'<tr><td colspan="7" class="rm-empty">No hay correcciones registradas.</td></tr>'+'</tbody></table></div><div class="rm-panel-head"><h3>Auditoría de precios del catálogo</h3></div><div class="rm-table-wrap"><table class="rm-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Campo</th><th>Antes</th><th>Ahora</th><th>Usuario</th><th>Motivo</th></tr></thead><tbody>'+audit.map(a=>'<tr><td data-label="Fecha">'+date(a.creado_en)+'</td><td data-label="Producto"><b>'+esc(a.producto_nombre||a.producto_id)+'</b></td><td data-label="Campo">'+esc(a.campo==='precio_compra'?'Costo compra':'Precio venta')+'</td><td data-label="Antes">'+money(a.valor_anterior)+'</td><td data-label="Ahora">'+money(a.valor_nuevo)+'</td><td data-label="Usuario">'+esc(a.usuario_email||'—')+'</td><td data-label="Motivo">'+esc(a.motivo||'No indicado en el registro anterior')+'</td></tr>').join('')||'<tr><td colspan="7" class="rm-empty">No hay cambios de precios registrados.</td></tr>'+'</tbody></table></div>':'<p class="rm-note">La auditoría detallada de cambios de precio está disponible para administración.</p>'}
           <p class="rm-note">Los registros antiguos no tienen motivo porque antes el sistema no lo solicitaba. Los cambios nuevos hechos mediante el formulario de actualización con motivo sí quedarán identificados.</p>
         </section>
       </section>`;
+  }
+  function openCorrection(order){
+    if(!esAdminDrosalud()){status('Solo administración puede corregir una orden.',true);return}
+    root.insertAdjacentHTML('beforeend',`
+      <div class="rm-overlay" data-rm-overlay><section class="rm-dialog" role="dialog" aria-modal="true">
+        <h2>Corregir orden de compra</h2>
+        <p class="mut sm">OC-${esc(order.numero)} · ${esc(order.proveedor?.nombre||'Proveedor')}</p>
+        <p class="rm-note">Cada cambio queda guardado con usuario, fecha, valor anterior, valor nuevo y motivo. Las cantidades no pueden quedar por debajo de lo recibido o documentado. El costo se registra por unidad base (tableta, sobre, etc.).</p>
+        ${(order.items||[]).map(i=>'<article class="rm-line" data-corr-card="'+esc(i.id)+'"><b>'+esc(i.producto?.nombre||'Producto')+'</b><small>Actual: '+esc(i.unidades_solicitadas)+' unidades · Recibidas: '+esc(i.unidades_recibidas)+' · Costo base: '+money(i.costo_unitario_base)+'</small><label>Unidades autorizadas</label><input type="number" min="'+Math.max(1,Number(i.unidades_recibidas)||0)+'" step="1" value="'+esc(i.unidades_solicitadas)+'" data-corr-units><label>Costo por unidad base (COP)</label><input type="number" min="0" step=".01" value="'+esc(i.costo_unitario_base)+'" data-corr-cost><label>Motivo de la corrección</label><textarea rows="2" maxlength="500" data-corr-reason placeholder="Explica por qué se corrige la cantidad o el costo"></textarea><p class="rm-error" data-corr-msg role="alert" hidden></p><button type="button" class="btn alt full" data-corr-save data-item-id="'+esc(i.id)+'">Guardar corrección de esta línea</button></article>').join('')}
+        <div class="rm-actions"><button class="btn alt full" data-rm-close>Cerrar</button></div>
+      </section></div>`);
+  }
+  async function saveOrderCorrection(button){
+    const overlay=button.closest('[data-rm-overlay]'),card=button.closest('[data-corr-card]');
+    const itemId=button.dataset.itemId;
+    const msg=card?.querySelector('[data-corr-msg]');
+    const showError=value=>{if(msg){msg.textContent=value;msg.hidden=false}};
+    const units=Number(card?.querySelector('[data-corr-units]')?.value);
+    const cost=Number(card?.querySelector('[data-corr-cost]')?.value);
+    const reason=card?.querySelector('[data-corr-reason]')?.value.trim()||'';
+    if(!Number.isInteger(units)||units<=0||!Number.isFinite(cost)||cost<0||reason.length<5){showError('Revisa las unidades, el costo y escribe un motivo de al menos 5 caracteres.');return}
+    button.disabled=true;button.textContent='Guardando…';
+    try{
+      const {data,error}=await sb.rpc('corregir_item_orden_compra',{p_orden_item_id:itemId,p_unidades_solicitadas:units,p_costo_unitario_base:cost,p_motivo:reason});
+      if(error)throw error;
+      for(const order of orders){const item=(order.items||[]).find(x=>x.id===itemId);if(item){item.unidades_solicitadas=units;item.costo_unitario_base=cost;break}}
+      const small=card.querySelector('small');
+      if(small)small.textContent='Actualizado: '+units.toLocaleString('es-CO')+' unidades · Costo base: '+money(cost);
+      if(msg){msg.textContent='Corrección guardada y auditada.';msg.hidden=false;msg.classList.remove('rm-error')}
+      button.textContent='Corrección guardada';button.disabled=true;
+    }catch(err){showError(err.message||'No se pudo corregir la orden.');button.disabled=false;button.textContent='Reintentar corrección'}
   }
   function openDocument(order){
     const rows=(order.items||[]).map(i=>{
@@ -245,6 +277,8 @@
     const tab=e.target.closest('[data-rm-tab]');if(tab){active=tab.dataset.rmTab;render();return}
     if(e.target.closest('[data-rm-back]')){if(typeof show==='function')show('pedidos');return}
     if(e.target.closest('[data-rm-export]')){exportExcel();return}
+    const correctionBtn=e.target.closest('[data-rm-correct-order]');if(correctionBtn){const order=orders.find(o=>o.id===correctionBtn.dataset.rmCorrectOrder);if(order)openCorrection(order);return}
+    const correctionSave=e.target.closest('[data-corr-save]');if(correctionSave){saveOrderCorrection(correctionSave);return}
     const docBtn=e.target.closest('[data-rm-doc]');if(docBtn){const order=orders.find(o=>o.id===docBtn.dataset.rmDoc);if(order)openDocument(order);return}
     const recBtn=e.target.closest('[data-rm-receive]');if(recBtn){const d=docs.find(x=>x.id===recBtn.dataset.rmReceive);if(d)openReception(d);return}
     if(e.target.closest('[data-rm-close]'))$('[data-rm-overlay]')?.remove();
