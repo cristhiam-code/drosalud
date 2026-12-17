@@ -180,12 +180,12 @@
       if(busy)return;
       const b=e.currentTarget,number=$('[data-doc-number]',overlay).value.trim();
       if(!number){const el=$('[data-rm-dialog-error]',overlay);if(el){el.textContent='Escribe el número de factura o remisión.';el.hidden=false;}else status('Escribe el número de factura o remisión.',true);return}
-      const items=rows.map(({i,f,remaining})=>({orden_item_id:i.id,descripcion_documento:i.producto?.nombre||'Producto',presentacion_documento:'Empaque x '+f,unidades_por_presentacion:f,cantidad_documentada:Number($('[data-doc-qty="'+i.id+'"]',overlay).value),precio_por_presentacion:Number($('[data-doc-price="'+i.id+'"]',overlay).value),maximo_unidades_pendientes:remaining})).filter(x=>x.cantidad_documentada>0);
       const dialogError = message => {const el=$('[data-rm-dialog-error]',overlay);if(el){el.textContent=message;el.hidden=false;}else status(message,true);};
-      if(items.some(x=>x.cantidad_documentada*f> x.maximo_unidades_pendientes)){
+      if(rows.some(({i,f,remaining})=>Number($('[data-doc-qty="'+i.id+'"]',overlay).value)*f>remaining)){
         dialogError('La cantidad del documento supera lo autorizado en la orden. Corrige la cantidad de la orden antes de registrar una caja completa.');
         return;
       }
+      const items=rows.map(({i,f})=>({orden_item_id:i.id,descripcion_documento:i.producto?.nombre||'Producto',presentacion_documento:'Empaque x '+f,unidades_por_presentacion:f,cantidad_documentada:Number($('[data-doc-qty="'+i.id+'"]',overlay).value),precio_por_presentacion:Number($('[data-doc-price="'+i.id+'"]',overlay).value)})).filter(x=>x.cantidad_documentada>0);
       if(!items.length||items.some(x=>!Number.isInteger(x.cantidad_documentada)||x.cantidad_documentada<1||!Number.isFinite(x.precio_por_presentacion)||x.precio_por_presentacion<0)){dialogError('Revisa las cantidades y los precios de las líneas.');return}
       const vals=['[data-doc-sub]','[data-doc-discount]','[data-doc-tax]','[data-doc-freight]','[data-doc-total]'].map(s=>$(s,overlay).value);
       if(vals.some(v=>v!==''&&(!Number.isFinite(Number(v))||Number(v)<0))){dialogError('Los importes no pueden ser negativos.');return}
