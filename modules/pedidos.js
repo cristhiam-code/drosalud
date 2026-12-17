@@ -441,7 +441,8 @@
           <div class="pedidos-allocation-row" data-allocation-row>
             <select data-alloc-provider aria-label="Proveedor">${providerOptions(state.providers[0].id)}</select>
             <input type="number" min="1" step="1" max="${remaining}" value="${remaining}" data-alloc-units aria-label="Unidades a comprar">
-            <input type="number" min="0" step="0.01" value="${defaultCost}" data-alloc-cost aria-label="Costo unitario base">
+            <input type="number" min="0" step="0.01" value="${defaultCost}" data-alloc-cost aria-label="Costo por caja o empaque">
+            <small>Ingresa el costo de la caja/empaque. Drosalud lo convierte a costo por unidad.</small>
           </div>
         </div>
         <button type="button" class="btn alt" data-action="add-allocation">Dividir con otro proveedor</button>
@@ -763,8 +764,11 @@
         if (!providerId || !Number.isInteger(quantity) || quantity <= 0 || !Number.isFinite(cost) || cost < 0) {
           throw new Error('Revisa proveedor, unidades y costo de cada asignación.');
         }
+        const pedidoItem = state.items.find(row => row.id === itemId);
+        const product = state.products.find(row => row.id === pedidoItem?.producto_id);
+        const factor = Math.max(1,Number(product?.unidades_por_caja)||1);
         assignments.push({
-          pedido_item_id:itemId,proveedor_id:providerId,unidades:quantity,costo_unitario_base:cost
+          pedido_item_id:itemId,proveedor_id:providerId,unidades:quantity,costo_unitario_base:Number((cost/factor).toFixed(4))
         });
       });
     });
@@ -810,7 +814,7 @@
     row.innerHTML = `
       <select data-alloc-provider aria-label="Proveedor">${providerOptions(state.providers[0]?.id)}</select>
       <input type="number" min="1" step="1" max="${remaining}" value="${nextUnits}" data-alloc-units aria-label="Unidades a comprar">
-      <input type="number" min="0" step="0.01" value="${Number(item?.costo_estimado)||0}" data-alloc-cost aria-label="Costo unitario base">
+      <input type="number" min="0" step="0.01" value="${Number(item?.costo_estimado)||0}" data-alloc-cost aria-label="Costo por caja o empaque">
       <button type="button" class="pedidos-remove-allocation" aria-label="Quitar asignación">×</button>`;
     rows.appendChild(row);
   }
